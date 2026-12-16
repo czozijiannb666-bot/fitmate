@@ -324,11 +324,12 @@
 
     const DEFAULT_STATE = {
       profile: {
-        gender: 'female',
+        gender: 'male',
         age: 28,
-        height: 165,
-        weight: 58,
-        bodyFat: 25.5,
+        height: 175,
+        weight: 72,
+        bodyFat: 18.0,
+        bmrFormula: 'mifflin', // 'mifflin' | 'katch'
         activityLevel: 'moderate', // light 1.375, moderate 1.55, high 1.725
         goalNote: '减脂增肌，同时改善身体线条',
         gymAccess: true,
@@ -379,22 +380,34 @@
     // 4. NUTRITION & MET CALCULATIONS
     // =========================================================
     function calcNutritionTargets(p = state.profile) {
-      const weight = Number(p.weight) || 58;
-      const height = Number(p.height) || 165;
+      const isMale = p.gender !== 'female';
+      const weight = Number(p.weight) || (isMale ? 72 : 58);
+      const height = Number(p.height) || (isMale ? 175 : 165);
       const age = Number(p.age) || 28;
-      // Mifflin-St Jeor Equation for Female
-      const bmr = Math.round(10 * weight + 6.25 * height - 5 * age - 161);
+      const bodyFat = Number(p.bodyFat);
+      const hasValidBf = bodyFat >= 4 && bodyFat <= 60;
+      const lbm = hasValidBf ? Math.round(weight * (1 - bodyFat / 100) * 10) / 10 : null;
+
+      // Mifflin-St Jeor Equation: Male +5, Female -161
+      const mifflinBmr = Math.round(10 * weight + 6.25 * height - 5 * age + (isMale ? 5 : -161));
+      // Katch-McArdle Equation (based on lean body mass from weight & body fat %)
+      const katchBmr = lbm ? Math.round(370 + 21.6 * lbm) : mifflinBmr;
+      const useKatch = p.bmrFormula === 'katch' && Boolean(lbm);
+      const bmr = useKatch ? katchBmr : mifflinBmr;
+      const formulaLabel = useKatch ? 'Katch-McArdle（瘦体重）' : `Mifflin-St Jeor（${isMale ? '男性' : '女性'}）`;
+
       const actMap = { light: 1.375, moderate: 1.55, high: 1.725 };
       const tdee = Math.round(bmr * (actMap[p.activityLevel] || 1.55));
-      // Gentle Body Recomposition deficit (~200 kcal), never extreme dieting
-      const autoCal = Math.max(Math.round(bmr * 1.08), tdee - 200);
+      // Gentle Body Recomposition deficit (~200-250 kcal), never extreme dieting
+      const deficit = isMale ? 250 : 200;
+      const autoCal = Math.max(Math.round(bmr * 1.08), tdee - deficit);
       const calories = Number(p.customCalorieTarget) > 0 ? Number(p.customCalorieTarget) : autoCal;
-      const protein = Number(p.customProteinTarget) > 0 ? Number(p.customProteinTarget) : Math.round(weight * 1.9);
-      const fat = Number(p.customFatTarget) > 0 ? Number(p.customFatTarget) : Math.round((calories * 0.28) / 9);
+      const protein = Number(p.customProteinTarget) > 0 ? Number(p.customProteinTarget) : Math.round(weight * (isMale ? 1.8 : 1.9));
+      const fat = Number(p.customFatTarget) > 0 ? Number(p.customFatTarget) : Math.round((calories * 0.27) / 9);
       const carbs = Number(p.customCarbsTarget) > 0
         ? Number(p.customCarbsTarget)
         : Math.max(60, Math.round((calories - protein * 4 - fat * 9) / 4));
-      return { bmr, tdee, calories, protein, carbs, fat };
+      return { bmr, mifflinBmr, katchBmr, lbm, formulaLabel, tdee, calories, protein, carbs, fat, isMale };
     }
 
     function calcWorkoutCalories(typeName, durationMin, intensity, weightKg = state.profile.weight) {
@@ -1236,6 +1249,9 @@
 
       return {
         date: today,
+        gender: state.profile.gender === 'female' ? '女性' : '男性',
+        weight: state.profile.weight,
+        bodyFat: state.profile.bodyFat,
         targets,
         todayIntake: todayNut,
         todayWorkout: todayWoStats,
@@ -1324,7 +1340,7 @@
         } catch (_) {}
       } else if (mode === 'direct' && apiKey) {
         try {
-          const prompt = `你是 FITMATE 的 AI 私人健身教练，专注女性减脂增肌（Body Recomposition）。\n用户实时数据：${JSON.stringify(ctx)}\n用户提问：${question}\n请用温和、专业、不制造焦虑的语气，结合具体数字回答（220字以内）。`;
+          const prompt = `你是 FITMATE 的 AI 私人健身教练，专注${ctx.gender}减脂增肌（Body Recomposition）。\n用户实时数据：${JSON.stringify(ctx)}\n用户提问：${question}\n请用温和、专业、不制造焦虑的语气，结合具体数字回答（220字以内）。`;
           const coachModel = (model === 'gemini-2.5-flash' || !model) ? 'gemini-3.5-flash-lite' : model;
           const url = `https://generativelanguage.googleapis.com/v1beta/models/${coachModel}:generateContent?key=${encodeURIComponent(apiKey)}`;
           const res = await fetch(url, {
@@ -1968,7 +1984,7 @@
           <section class="card p-4 space-y-3">
             <div>
               <h3 class="text-sm font-semibold">近 7 天肌群训练频次</h3>
-              <p class="text-[11px] text-[#6E736C]">女性身体重组建议：臀腿每周 2 次、背部 1-2 次、肩部 1-2 次、核心 2 次</p>
+              <p class="text-[11px] text-[#6E736C]">${state.profile.gender === 'female' ? '女性身体重组建议：臀腿每周 2 次、背部 1-2 次、肩部 1-2 次、核心 2 次' : '男性身体重组建议：胸/背/肩/腿每周 1-2 次、核心 2 次，均衡发展并留足恢复时间'}</p>
             </div>
             <div class="space-y-2.5">
               ${weeklyMuscles.map((m) => {
@@ -2186,10 +2202,15 @@
         <section class="card p-4 space-y-3">
           <div class="flex items-center justify-between">
             <div>
-              <h2 class="text-sm font-semibold">个人基础资料（女性 · 身体重组）</h2>
-              <p class="text-[11px] text-[#6E736C]">支持随时修改，BMR / TDEE 与营养目标将自动重算</p>
+              <h2 class="text-sm font-semibold">个人基础资料（${p.gender === 'female' ? '女性' : '男性'} · 身体重组）</h2>
+              <p class="text-[11px] text-[#6E736C]">支持随时修改性别与体态，BMR / TDEE 将自动重算</p>
             </div>
-            <span class="px-2.5 py-1 rounded-full bg-[#E8F0EB] text-[#4F725C] text-[11px] font-medium">BMR ${targets.bmr}</span>
+            <span class="px-2.5 py-1 rounded-full bg-[#E8F0EB] text-[#4F725C] text-[11px] font-medium shrink-0">BMR ${targets.bmr}</span>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            <button type="button" data-gender="male" class="btn-gender py-2.5 rounded-xl text-xs font-semibold border transition ${p.gender !== 'female' ? 'bg-[#6B8E78] text-white border-[#6B8E78]' : 'bg-[#FAF8F4] text-[#6E736C] border-[#E6E2DA]'}">男性</button>
+            <button type="button" data-gender="female" class="btn-gender py-2.5 rounded-xl text-xs font-semibold border transition ${p.gender === 'female' ? 'bg-[#6B8E78] text-white border-[#6B8E78]' : 'bg-[#FAF8F4] text-[#6E736C] border-[#E6E2DA]'}">女性</button>
           </div>
 
           <div class="grid grid-cols-2 gap-2.5">
@@ -2212,6 +2233,14 @@
           </div>
 
           <div>
+            <label class="block text-xs text-[#6E736C] mb-1">基础代谢（BMR）计算方式</label>
+            <select id="p-bmr-formula" class="w-full px-3 py-2 rounded-xl bg-[#FAF8F4] border border-[#E6E2DA] text-sm">
+              <option value="mifflin" ${p.bmrFormula !== 'katch' ? 'selected' : ''}>Mifflin-St Jeor（按性别、年龄、身高、体重）</option>
+              <option value="katch" ${p.bmrFormula === 'katch' ? 'selected' : ''}>Katch-McArdle（按体重、体脂率瘦体重）</option>
+            </select>
+          </div>
+
+          <div>
             <label class="block text-xs text-[#6E736C] mb-1">日常活动与训练频率</label>
             <select id="p-activity" class="w-full px-3 py-2 rounded-xl bg-[#FAF8F4] border border-[#E6E2DA] text-sm">
               <option value="light" ${p.activityLevel === 'light' ? 'selected' : ''}>轻度活动（每周训练 1-2 次）</option>
@@ -2221,8 +2250,8 @@
           </div>
 
           <div class="p-3 rounded-xl bg-[#FAF8F4] text-xs space-y-1 text-[#6E736C]">
-            <p><strong class="text-[#252825]">健身目标：</strong>${escapeHtml(p.goalNote)}</p>
-            <p><strong class="text-[#252825]">训练条件：</strong>可使用健身房 · ${escapeHtml(p.habitNote)}</p>
+            <p><strong class="text-[#252825]">当前算法：</strong>${targets.formulaLabel}${targets.lbm ? ` · 瘦体重 ${targets.lbm} kg` : ''}</p>
+            <p><strong class="text-[#252825]">对比参考：</strong>性别公式 ${targets.mifflinBmr} kcal / 体脂公式 ${targets.katchBmr} kcal</p>
             <p><strong class="text-[#252825]">动态计算：</strong>BMR ${targets.bmr} kcal · TDEE ${targets.tdee} kcal · 推荐摄入 ${targets.calories} kcal</p>
           </div>
 
@@ -2288,11 +2317,26 @@
         </section>
       `;
 
+      document.querySelectorAll('.btn-gender').forEach((btn) => {
+        btn.onclick = async () => {
+          state.profile.gender = btn.dataset.gender;
+          state.profile.age = Number(document.getElementById('p-age').value) || state.profile.age;
+          state.profile.height = Number(document.getElementById('p-height').value) || state.profile.height;
+          state.profile.weight = Number(document.getElementById('p-weight').value) || state.profile.weight;
+          state.profile.bodyFat = Number(document.getElementById('p-bf').value) || state.profile.bodyFat;
+          state.profile.bmrFormula = document.getElementById('p-bmr-formula').value;
+          state.profile.activityLevel = document.getElementById('p-activity').value;
+          await saveState();
+          renderApp();
+        };
+      });
+
       document.getElementById('btn-save-profile').onclick = async () => {
         state.profile.age = Number(document.getElementById('p-age').value) || 28;
-        state.profile.height = Number(document.getElementById('p-height').value) || 165;
-        state.profile.weight = Number(document.getElementById('p-weight').value) || 58;
-        state.profile.bodyFat = Number(document.getElementById('p-bf').value) || 25.5;
+        state.profile.height = Number(document.getElementById('p-height').value) || (state.profile.gender === 'female' ? 165 : 175);
+        state.profile.weight = Number(document.getElementById('p-weight').value) || (state.profile.gender === 'female' ? 58 : 72);
+        state.profile.bodyFat = Number(document.getElementById('p-bf').value) || (state.profile.gender === 'female' ? 25.5 : 18.0);
+        state.profile.bmrFormula = document.getElementById('p-bmr-formula').value;
         state.profile.activityLevel = document.getElementById('p-activity').value;
         state.profile.customCalorieTarget = Number(document.getElementById('p-cust-cal').value) || null;
         state.profile.customProteinTarget = Number(document.getElementById('p-cust-p').value) || null;
