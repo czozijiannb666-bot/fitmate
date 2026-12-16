@@ -348,7 +348,7 @@
         proxyEndpoint: '/api/analyze-food',
         coachEndpoint: '/api/coach',
         apiKey: '',
-        model: 'gemini-2.5-flash'
+        model: 'gemini-3.5-flash-lite'
       }
     };
 
@@ -553,7 +553,7 @@
 识别每一种食物的名称、主要食材、烹饪方式，并估算克重(g)、热量(kcal)、蛋白质(g)、碳水(g)、脂肪(g)。
 如果无法准确判断份量，将 needsWeightConfirm 设为 true 并在 weightQuestion 询问用户。
 只返回纯 JSON：{"mealSuggestion":"午餐","needsWeightConfirm":false,"weightQuestion":"","items":[{"name":"","ingredients":"","cookingMethod":"","grams":150,"calories":250,"protein":20,"carbs":20,"fat":8}]}`;
-        const tryModels = [model || 'gemini-2.5-flash', 'gemini-2.0-flash'];
+        const tryModels = Array.from(new Set([model === 'gemini-2.5-flash' ? 'gemini-3.5-flash-lite' : (model || 'gemini-3.5-flash-lite'), 'gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-2.5-flash']));
         let lastErr = '';
         for (const m of tryModels) {
           const url = `https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
@@ -1325,7 +1325,8 @@
       } else if (mode === 'direct' && apiKey) {
         try {
           const prompt = `你是 FITMATE 的 AI 私人健身教练，专注女性减脂增肌（Body Recomposition）。\n用户实时数据：${JSON.stringify(ctx)}\n用户提问：${question}\n请用温和、专业、不制造焦虑的语气，结合具体数字回答（220字以内）。`;
-          const url = `https://generativelanguage.googleapis.com/v1beta/models/${model || 'gemini-2.5-flash'}:generateContent?key=${encodeURIComponent(apiKey)}`;
+          const coachModel = (model === 'gemini-2.5-flash' || !model) ? 'gemini-3.5-flash-lite' : model;
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/${coachModel}:generateContent?key=${encodeURIComponent(apiKey)}`;
           const res = await fetch(url, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -2319,7 +2320,7 @@
         const key = (document.getElementById('ai-key-input')?.value || state.aiSettings.apiKey || '').trim();
         if (!key) { resEl.textContent = '请先填入 API Key'; return; }
         try {
-          const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`, {
+          const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(key)}`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ contents: [{ parts: [{ text: 'hi' }] }] })
