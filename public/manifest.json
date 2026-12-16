@@ -1,0 +1,18 @@
+{
+  "name": "FITMATE 私人健身与营养管家",
+  "short_name": "FITMATE",
+  "description": "AI 私人健身减脂增肌与身体重组管理应用",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#FAF8F4",
+  "theme_color": "#FAF8F4",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
